@@ -1,0 +1,4 @@
+Model,Mean_Error,Mean_Absolute_Error,Max_Absolute_Error
+Heart Rate,-0.2187,1.0382,30.9797
+SpO2,0.0118,0.2463,3.3
+Temperature,-0.006,0.0355,0.497
