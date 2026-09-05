@@ -1,0 +1,94 @@
+{
+  "deviation_thresholds": {
+    "heart_rate": {
+      "threshold": 0.9301474044190883,
+      "unit": "BPM",
+      "formula": "actual_hr - expected_hr"
+    },
+    "spo2": {
+      "threshold": 0.3300058824478711,
+      "unit": "%",
+      "formula": "actual_spo2 - expected_spo2"
+    },
+    "temperature": {
+      "threshold": 0.028011943799970844,
+      "unit": "\u00b0C",
+      "formula": "actual_temperature - expected_temperature"
+    }
+  },
+  "physiological_risk": {
+    "hr": {
+      "normal": 0,
+      "moderate": 1,
+      "high": 2,
+      "rule": {
+        "normal": "abs(deviation) <= threshold",
+        "moderate": "abs(deviation) > threshold",
+        "high": "abs(deviation) > 2 * threshold"
+      }
+    },
+    "spo2": {
+      "normal": 0,
+      "moderate": 1,
+      "high": 2,
+      "rule": {
+        "normal": "deviation >= -threshold",
+        "moderate": "deviation < -threshold",
+        "high": "deviation < -2 * threshold"
+      }
+    },
+    "temperature": {
+      "normal": 0,
+      "moderate": 1,
+      "high": 2,
+      "rule": {
+        "normal": "deviation <= threshold",
+        "moderate": "deviation > threshold",
+        "high": "deviation > 2 * threshold"
+      }
+    },
+    "overall_levels": {
+      "low": "score == 0",
+      "moderate": "score <= 2",
+      "high": "score > 2"
+    }
+  },
+  "heat_stress": {
+    "type": "proxy_heuristic",
+    "formula": "clip(2 * temperature_elevated + hr_elevated + activity_intensity, 0, 4)",
+    "levels": {
+      "low": "score <= 1",
+      "moderate": "score <= 3",
+      "high": "score == 4"
+    }
+  },
+  "dehydration": {
+    "type": "proxy_heuristic",
+    "formula": "same proxy structure as heat stress",
+    "levels": {
+      "low": "score <= 1",
+      "moderate": "score <= 3",
+      "high": "score == 4"
+    }
+  },
+  "fatigue": {
+    "type": "proxy_heuristic",
+    "formula": "clip(int(hr_from_avg > 10) + int(hr_from_avg > 20) + int(hr_elevated) + int(spo2 < 94), 0, 4)",
+    "levels": {
+      "low": "score <= 1",
+      "moderate": "score <= 3",
+      "high": "score == 4"
+    }
+  },
+  "environment": {
+    "temperature_celsius": {
+      "moderate": 35,
+      "high": 40
+    },
+    "aqi": {
+      "moderate": 201,
+      "high": 301
+    }
+  },
+  "disclaimer": "Heat stress, dehydration and fatigue outputs are risk proxies based on physiological deviation and context. They are not clinical diagnoses."
+}
