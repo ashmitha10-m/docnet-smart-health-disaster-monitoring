@@ -1,0 +1,26 @@
+{
+  "model": "spo2_model.onnx",
+  "input_features": [
+    "previous_hr",
+    "previous_spo2",
+    "previous_temp",
+    "acc_magnitude",
+    "hr_1min_avg",
+    "spo2_1min_avg",
+    "temp_1min_avg",
+    "age",
+    "height_cm",
+    "weight_kg",
+    "activity_level_Resting",
+    "activity_level_Standing",
+    "activity_level_Walking",
+    "activity_level_Walking_Jogging"
+  ],
+  "num_features": 14,
+  "input_shape": [
+    1,
+    14
+  ],
+  "data_type": "float32",
+  "scaling": "none"
+}
