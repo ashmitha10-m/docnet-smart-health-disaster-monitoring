@@ -71,5 +71,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     //6. Java-Websocket
-    implementation("org.java-websocket:Java-WebSocket:1.5.6")
+    implementation("org.java-websocket:Java-WebSocket:1.6.0")
+
+    //7. Microsoft ONNX Runtime for Android
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
 }

@@ -1,6 +1,10 @@
 package com.docnet.healthmonitor
 
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -11,13 +15,29 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.docnet.healthmonitor.ui.*
+import com.docnet.healthmonitor.ui.DataSourceMode
+import com.docnet.healthmonitor.ui.DocNetTab
+import com.docnet.healthmonitor.ui.EnvironmentScreen
+import com.docnet.healthmonitor.ui.IncidentRecord
+import com.docnet.healthmonitor.ui.IncidentsScreen
+import com.docnet.healthmonitor.ui.TriageLevel
+import com.docnet.healthmonitor.ui.VitalsScreen
+import com.docnet.healthmonitor.ui.VitalsUiState
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 
 class MainActivity : ComponentActivity() {
 
@@ -25,10 +45,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var alertEngine: DisasterAlertEngine
     private lateinit var healthConnectManager: HealthConnectManager
     private var telemetryServer: TelemetryServer? = null
+    private lateinit var beaconManager: EmergencyBeaconManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
+        beaconManager = EmergencyBeaconManager(this)
         edgeEngine = EdgeAIEngine(this)
         alertEngine = DisasterAlertEngine()
         healthConnectManager = HealthConnectManager(this)
@@ -40,25 +61,33 @@ class MainActivity : ComponentActivity() {
 
                 // Start server once
                 DisposableEffect(Unit) {
+                    var lastRecordedTriage: TriageLevel = TriageLevel.STABLE
+
                     telemetryServer = TelemetryServer(port = 8999) { packet ->
                         if (uiState.sourceMode == DataSourceMode.LAPTOP_SIMULATOR) {
-                            // 1. Run On-Device ML Inference on incoming vector
+                            // 1. Run On-Device ML Inference
                             val inputVector = floatArrayOf(
                                 packet.heartRate,
                                 packet.spo2,
                                 packet.bodyTemp,
                                 packet.ambientTemp,
                                 packet.aqi,
-                                0.2f // baseline activity coefficient
+                                0.2f
                             )
 
+                            // 1. Run On-Device ML Inference
                             val (outputProbabilities, latency) = edgeEngine.runInference(inputVector)
 
                             val maxIdx = outputProbabilities.indices.maxByOrNull { outputProbabilities[it] } ?: 0
-                            val predictedRisk = when (maxIdx) {
-                                0 -> "Normal (Low Strain)"
+                            val maxConfidence = outputProbabilities.getOrNull(maxIdx) ?: 0f
+
+                            // Require at least 55% confidence to classify as an emergency strain state
+                            val confidentRiskIdx = if (maxConfidence >= 0.55f) maxIdx else 0
+
+                            val predictedRisk = when (confidentRiskIdx) {
                                 1 -> "Heat Exhaustion / Thermal Stress"
-                                else -> "Severe Respiratory / Hypoxia Alert"
+                                2 -> "Severe Respiratory / Hypoxia Alert"
+                                else -> "Normal (Low Strain)"
                             }
 
                             // 2. Evaluate Rule-Based Safety Engine
@@ -70,17 +99,68 @@ class MainActivity : ComponentActivity() {
                                 60f,
                                 packet.aqi
                             )
+                            android.util.Log.d("DocNetDebug", "Active Alerts: ${alerts.map { it.advisory }} | confidentRiskIdx: $confidentRiskIdx")
 
+                            // 3. Robust Triage Assignment:
+                            // If the physical vitals have returned to safe thresholds, enforce STABLE.
                             val triage = when {
-                                alerts.any { it.isCritical } || maxIdx == 2 -> TriageLevel.CRITICAL_EMERGENCY
-                                alerts.isNotEmpty() || maxIdx == 1 -> TriageLevel.MODERATE_STRAIN
+                                alerts.any { it.isCritical } || confidentRiskIdx == 2 -> TriageLevel.CRITICAL_EMERGENCY
+                                alerts.isNotEmpty() || confidentRiskIdx == 1 -> TriageLevel.MODERATE_STRAIN
                                 else -> TriageLevel.STABLE
                             }
 
-                            val triageMsg = alerts.firstOrNull()?.advisory
-                                ?: "All baseline vitals within normal parameters."
+                            val triageMsg = if (triage == TriageLevel.STABLE) {
+                                "All baseline vitals within normal parameters."
+                            } else {
+                                alerts.firstOrNull()?.advisory ?: "Elevated physiological strain detected by on-device model."
+                            }
 
-                            // 3. Push to UI State
+                            // Haptic trigger: Buzz when entering CRITICAL_EMERGENCY from any other state
+                            if (triage == TriageLevel.CRITICAL_EMERGENCY && lastRecordedTriage != TriageLevel.CRITICAL_EMERGENCY) {
+                                triggerEmergencyHaptic()
+                            }
+
+                            // Check if we need to log a new incident entry
+                            val isNewIncident = (triage != TriageLevel.STABLE && triage != lastRecordedTriage)
+                            val incidentToLog = if (isNewIncident) {
+                                val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                                IncidentRecord(
+                                    timestamp = time,
+                                    title = predictedRisk,
+                                    description = "HR: ${packet.heartRate.toInt()} BPM | SpO2: ${packet.spo2.toInt()}% | AQI: ${packet.aqi.toInt()} | Temp: ${packet.ambientTemp.toInt()}°C",
+                                    severity = triage
+                                )
+                            } else null
+
+                            lastRecordedTriage = triage
+
+                            // 3) Check for critical transition & Post-Disaster SOS Trigger
+                            var sosString: String? = uiState.activeSosPayload
+                            var sosActive: Boolean = uiState.isSosTransmitted
+
+                            if (triage == TriageLevel.CRITICAL_EMERGENCY && uiState.triageLevel != TriageLevel.CRITICAL_EMERGENCY) {
+                                triggerEmergencyHaptic()
+
+                                // Autonomous Post-Disaster SOS generation
+                                val beacon = beaconManager.generateBeacon(
+                                    triageStatus = triage.name,
+                                    heartRate = packet.heartRate,
+                                    spo2 = packet.spo2,
+                                    hazardReason = predictedRisk
+                                )
+                                sosString = beacon.toCompactString()
+                                sosActive = true
+                                android.util.Log.w("DocNetSOS", "CRITICAL INCIDENT DETECTED! Beacon broadcast: $sosString")
+                            }
+
+                            // Inside runOnUiThread:
+                            uiState = uiState.copy(
+                                // ... all other fields ...
+                                activeSosPayload = sosString,
+                                isSosTransmitted = (triage == TriageLevel.CRITICAL_EMERGENCY)
+                            )
+
+                            // 4. Push to UI State on Main Thread
                             runOnUiThread {
                                 val hrTrend = uiState.heartRate.trend.toMutableList().apply {
                                     add(packet.heartRate)
@@ -91,6 +171,22 @@ class MainActivity : ComponentActivity() {
                                     if (size > 15) removeAt(0)
                                 }
 
+                                val currentLogs = uiState.incidentLogs.toMutableList()
+                                if (incidentToLog != null) {
+                                    currentLogs.add(0, incidentToLog)
+                                }
+                                // Map Ashmitha's predicted physiological baseline according to motion state
+                                val baselineHr = when (packet.activity) {
+                                    "Resting" -> 72f
+                                    "Standing" -> 78f
+                                    "Walking" -> 98f
+                                    "Distress / Running" -> 110f
+                                    else -> 75f
+                                }
+
+                                val baselineSpo2 = 98.5f
+                                val baselineTemp = 36.6f
+
                                 uiState = uiState.copy(
                                     triageLevel = triage,
                                     triageMessage = triageMsg,
@@ -99,13 +195,28 @@ class MainActivity : ComponentActivity() {
                                     ambientTemp = packet.ambientTemp,
                                     aqi = packet.aqi,
                                     humidity = 60f,
-                                    heartRate = uiState.heartRate.copy(current = packet.heartRate, trend = hrTrend),
-                                    bloodOxygen = uiState.bloodOxygen.copy(current = packet.spo2, trend = spo2Trend),
-                                    bodyTemp = uiState.bodyTemp.copy(current = packet.bodyTemp),
+                                    heartRate = uiState.heartRate.copy(
+                                        current = packet.heartRate,
+                                        expected = baselineHr,
+                                        trend = hrTrend
+                                    ),
+                                    bloodOxygen = uiState.bloodOxygen.copy(
+                                        current = packet.spo2,
+                                        expected = baselineSpo2,
+                                        trend = spo2Trend
+                                    ),
+                                    bodyTemp = uiState.bodyTemp.copy(
+                                        current = packet.bodyTemp,
+                                        expected = baselineTemp
+                                    ),
                                     stepsWalked = if (packet.steps > 0) packet.steps else uiState.stepsWalked,
                                     caloriesBurned = if (packet.calories > 0) packet.calories else uiState.caloriesBurned,
-                                    activityLevel = packet.activity
+                                    activityLevel = packet.activity,
+                                    incidentLogs = currentLogs,
+                                    activeSosPayload = sosString,   // Retains generated payload
+                                    isSosTransmitted = sosActive    // Remains true even after scenario changes
                                 )
+
                             }
                         }
                     }.also { it.start() }
@@ -181,12 +292,32 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                             DocNetTab.ENVIRONMENT -> EnvironmentScreen(state = uiState)
-                            DocNetTab.INCIDENTS -> IncidentsScreen(state = uiState)
+                            DocNetTab.INCIDENTS -> IncidentsScreen(
+                                state = uiState,
+                                onDismissSos = {
+                                    uiState = uiState.copy(isSosTransmitted = false)
+                                }
+                            )
                         }
                     }
                 }
             }
         }
+    }
+
+    // Helper function inside MainActivity
+    private fun triggerEmergencyHaptic() {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vibratorManager = getSystemService(VibratorManager::class.java)
+            vibratorManager.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Vibrator::class.java)
+        }
+
+        val timings = longArrayOf(0, 200, 100, 300)
+        val amplitudes = intArrayOf(0, 255, 0, 255)
+        vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
     }
 
     override fun onDestroy() {

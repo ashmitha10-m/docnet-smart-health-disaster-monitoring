@@ -17,6 +17,12 @@ data class VitalMetric(
     val unit: String,
     val trend: List<Float>
 )
+data class IncidentRecord(
+    val timestamp: String,
+    val title: String,
+    val description: String,
+    val severity: TriageLevel
+)
 
 data class VitalsUiState(
     val currentTab: DocNetTab = DocNetTab.VITALS,
@@ -48,7 +54,11 @@ data class VitalsUiState(
     ),
     val stepsWalked: Int = 4230,
     val caloriesBurned: Int = 345,
-    val activityLevel: String = "Resting"
+    val activityLevel: String = "Resting",
+    val incidentLogs: List<IncidentRecord> = emptyList(),
+    // Post-Disaster Beacon Tracking
+    val activeSosPayload: String? = null,
+    val isSosTransmitted: Boolean = false
 )
 enum class DocNetTab(val label: String) {
     VITALS("Vitals"),
