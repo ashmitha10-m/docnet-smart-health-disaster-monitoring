@@ -10,7 +10,7 @@ android {
     }
     // ...
     androidResources {
-        noCompress += "tflite"
+        noCompress += listOf("tflite", "onnx")
     }
 
     defaultConfig {
@@ -74,5 +74,6 @@ dependencies {
     implementation("org.java-websocket:Java-WebSocket:1.6.0")
 
     //7. Microsoft ONNX Runtime for Android
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
+
 }
