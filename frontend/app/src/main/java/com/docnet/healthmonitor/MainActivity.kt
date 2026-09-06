@@ -16,6 +16,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
+    private val weatherManager by lazy { WeatherBroadcastManager(this) }
     private lateinit var edgeEngine: EdgeAIEngine
     private lateinit var alertEngine: DisasterAlertEngine
     private lateinit var healthConnectManager: HealthConnectManager
@@ -58,14 +60,20 @@ class MainActivity : ComponentActivity() {
                 val coroutineScope = rememberCoroutineScope()
                 var uiState by remember { mutableStateOf(VitalsUiState()) }
 
-                // Start server once
+                // Fetch regional weather broadcast on launch
+                LaunchedEffect(Unit) {
+                    val alert = weatherManager.fetchLatestAdvisories()
+                    if (alert != null) {
+                        android.util.Log.i("DocNetWeather", "Advisory: ${alert.headline} (${alert.severity})")
+                    }
+                }
+
+                // Start telemetry server lifecycle
                 DisposableEffect(Unit) {
                     var lastRecordedTriage: TriageLevel = TriageLevel.STABLE
 
                     telemetryServer = TelemetryServer(port = 8999) { packet ->
                         if (uiState.sourceMode == DataSourceMode.LAPTOP_SIMULATOR) {
-
-
 
                             // 1. Run On-Device ML Inference using Ashmitha's 14-feature specifications
                             val prediction = edgeEngine.predictBaseline(
@@ -92,7 +100,7 @@ class MainActivity : ComponentActivity() {
                                 aqi = packet.aqi
                             )
 
-                            // 3. Robust Dual-Rule Triage Assignment
+                            // 4. Robust Dual-Rule Triage Assignment
                             val isMlCritical = (predictedRisk != "Normal (Low Strain)" && (prediction.hrDeviation > 35f || prediction.spo2Deviation > 8f))
                             val isMlStrain = (predictedRisk != "Normal (Low Strain)")
 
@@ -143,7 +151,7 @@ class MainActivity : ComponentActivity() {
                                 android.util.Log.w("DocNetSOS", "CRITICAL INCIDENT DETECTED! Beacon broadcast: $sosString")
                             }
 
-                            // 4. Push to UI State on Main Thread
+                            // 5. Push to UI State on Main Thread
                             runOnUiThread {
                                 val hrTrend = uiState.heartRate.trend.toMutableList().apply {
                                     add(packet.heartRate)
@@ -179,7 +187,7 @@ class MainActivity : ComponentActivity() {
                                     ),
                                     bodyTemp = uiState.bodyTemp.copy(
                                         current = packet.bodyTemp,
-                                        expected = 36.6f
+                                        expected = prediction.expectedTemp
                                     ),
                                     stepsWalked = if (packet.steps > 0) packet.steps else uiState.stepsWalked,
                                     caloriesBurned = if (packet.calories > 0) packet.calories else uiState.caloriesBurned,

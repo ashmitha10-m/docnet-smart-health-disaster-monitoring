@@ -7,13 +7,16 @@ import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
 import java.io.InputStream
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.max
+import kotlin.math.min
 
 class EdgeAIEngine(private val context: Context) {
 
     private var ortEnv: OrtEnvironment? = null
-    private var ortSession: OrtSession? = null
+    private var hrSession: OrtSession? = null
+    private var spo2Session: OrtSession? = null
+    private var tempSession: OrtSession? = null
+
     var isModelLoaded: Boolean = false
         private set
 
@@ -22,7 +25,6 @@ class EdgeAIEngine(private val context: Context) {
     private val spo2Window = ArrayDeque<Float>()
     private val tempWindow = ArrayDeque<Float>()
 
-    // Ashmitha's 95th-percentile clinical deviation thresholds
     companion object {
         const val HR_DEV_THRESHOLD = 0.9301474f
         const val SPO2_DEV_THRESHOLD = 0.33000588f
@@ -30,21 +32,35 @@ class EdgeAIEngine(private val context: Context) {
     }
 
     init {
-        loadModelSafely("model.onnx")
+        loadModels()
     }
 
-    fun loadModelSafely(assetFileName: String) {
+    private fun loadModels() {
         try {
-            val assetManager = context.assets
-            val inputStream: InputStream = assetManager.open(assetFileName)
-            val modelBytes = inputStream.readBytes()
-            inputStream.close()
-
             ortEnv = OrtEnvironment.getEnvironment()
-            ortSession = ortEnv?.createSession(modelBytes, OrtSession.SessionOptions())
-            isModelLoaded = true
-        } catch (_: Exception) {
+            val sessionOptions = OrtSession.SessionOptions()
+
+            hrSession = createSessionFromAsset("models/hr_model_small.onnx", sessionOptions)
+            spo2Session = createSessionFromAsset("models/spo2_model_small.onnx", sessionOptions)
+            tempSession = createSessionFromAsset("models/temp_model_small.onnx", sessionOptions)
+
+            isModelLoaded = (hrSession != null && spo2Session != null && tempSession != null)
+            android.util.Log.d("DocNetAI", "ONNX Models Loaded Successfully: $isModelLoaded")
+        } catch (e: Exception) {
+            android.util.Log.e("DocNetAI", "Failed loading ONNX models: ${e.message}")
             isModelLoaded = false
+        }
+    }
+
+    private fun createSessionFromAsset(assetPath: String, options: OrtSession.SessionOptions): OrtSession? {
+        return try {
+            val inputStream: InputStream = context.assets.open(assetPath)
+            val bytes = inputStream.readBytes()
+            inputStream.close()
+            ortEnv?.createSession(bytes, options)
+        } catch (e: Exception) {
+            android.util.Log.e("DocNetAI", "Could not create session for $assetPath: ${e.message}")
+            null
         }
     }
 
@@ -55,30 +71,13 @@ class EdgeAIEngine(private val context: Context) {
         val hrDeviation: Float,
         val spo2Deviation: Float,
         val tempDeviation: Float,
-        val heatStressScore: Int,      // 0-1 Low, 2-3 Moderate, 4 High
-        val fatigueScore: Int,         // 0-4
-        val riskLevel: String,         // "Low", "Moderate", "High"
+        val heatStressScore: Int,
+        val fatigueScore: Int,
+        val riskLevel: String,
         val inferenceLatencyMs: Long,
         val isModelInference: Boolean
     )
 
-    /**
-     * Executes prediction matching Ashmitha's 14-Feature Input Vector:
-     * [0]  previous_hr
-     * [1]  previous_spo2
-     * [2]  previous_temp
-     * [3]  acc_magnitude
-     * [4]  hr_1min_avg
-     * [5]  spo2_1min_avg
-     * [6]  temp_1min_avg
-     * [7]  age
-     * [8]  height_cm
-     * [9]  weight_kg
-     * [10] activity_level_Resting
-     * [11] activity_level_Standing
-     * [12] activity_level_Walking
-     * [13] activity_level_Walking_Jogging
-     */
     fun predictBaseline(
         currentHr: Float,
         currentSpo2: Float,
@@ -97,12 +96,10 @@ class EdgeAIEngine(private val context: Context) {
         val spo21MinAvg = spo2Window.average().toFloat()
         val temp1MinAvg = tempWindow.average().toFloat()
 
-        // Previous vitals (fall back to current if first sample)
         val prevHr = if (hrWindow.size > 1) hrWindow[hrWindow.size - 2] else currentHr
         val prevSpo2 = if (spo2Window.size > 1) spo2Window[spo2Window.size - 2] else currentSpo2
         val prevTemp = if (tempWindow.size > 1) tempWindow[tempWindow.size - 2] else currentTemp
 
-        // One-hot encode activity state
         val isResting = if (activity.contains("Resting", true)) 1.0f else 0.0f
         val isStanding = if (activity.contains("Standing", true)) 1.0f else 0.0f
         val isWalking = if (activity.contains("Walking", true) && !activity.contains("Jogging", true) && !activity.contains("Distress", true)) 1.0f else 0.0f
@@ -113,8 +110,8 @@ class EdgeAIEngine(private val context: Context) {
         var expectedTemp = 36.6f + (isWalkingJogging * 0.4f)
         var usedOnnx = false
 
-        // 2. Run ONNX Session if model asset is present
-        if (isModelLoaded && ortSession != null && ortEnv != null) {
+        // 2. Run ONNX multi-model sessions if loaded
+        if (isModelLoaded && ortEnv != null && hrSession != null && spo2Session != null && tempSession != null) {
             try {
                 val inputVector = floatArrayOf(
                     prevHr, prevSpo2, prevTemp,
@@ -124,46 +121,50 @@ class EdgeAIEngine(private val context: Context) {
                     isResting, isStanding, isWalking, isWalkingJogging
                 )
 
-                val tensor = OnnxTensor.createTensor(
-                    ortEnv,
-                    FloatBuffer.wrap(inputVector),
-                    longArrayOf(1, 14)
-                )
+                fun runSingleModel(session: OrtSession): Float {
+                    val tensor = OnnxTensor.createTensor(
+                        ortEnv,
+                        FloatBuffer.wrap(inputVector),
+                        longArrayOf(1, 14)
+                    )
+                    val inputName = session.inputNames.iterator().next()
+                    val results = session.run(mapOf(inputName to tensor))
+                    val outputValue = results[0].value
+                    tensor.close()
+                    results.close()
 
-                val inputName = ortSession!!.inputNames.iterator().next()
-                val results = ortSession!!.run(mapOf(inputName to tensor))
+                    return when (outputValue) {
+                        is Array<*> -> (outputValue[0] as FloatArray)[0]
+                        is FloatArray -> outputValue[0]
+                        else -> 0f
+                    }
+                }
 
-                @Suppress("UNCHECKED_CAST")
-                val output = results[0].value as Array<FloatArray>
-                expectedHr = output[0][0]
-                if (output[0].size > 1) expectedSpo2 = output[0][1]
-                if (output[0].size > 2) expectedTemp = output[0][2]
+                expectedHr = runSingleModel(hrSession!!)
+                expectedSpo2 = runSingleModel(spo2Session!!)
+                expectedTemp = runSingleModel(tempSession!!)
                 usedOnnx = true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.e("DocNetAI", "Inference error: ${e.message}")
                 usedOnnx = false
             }
         }
 
-        // 3. Deviation Calculations
+        // 3. Clinical Deviations & Risk Scoring
         val hrDev = abs(currentHr - expectedHr)
         val spo2Dev = abs(currentSpo2 - expectedSpo2)
         val tempDev = abs(currentTemp - expectedTemp)
 
-        // 4. Clinical Risk Scoring Methods
         val isHrElevated = if (hrDev > HR_DEV_THRESHOLD && currentHr > expectedHr) 1 else 0
         val isTempElevated = if (tempDev > TEMP_DEV_THRESHOLD && currentTemp > expectedTemp) 1 else 0
         val activityIntensity = if (isWalkingJogging == 1f) 2 else if (isWalking == 1f) 1 else 0
 
-        // Heat stress = clip(2 * tempElevated + hrElevated + activityIntensity, 0, 4)
         val heatStressScore = min(4, max(0, 2 * isTempElevated + isHrElevated + activityIntensity))
-
-        // Fatigue score = I(HR>10) + I(HR>20) + I(HRelevated) + I(SpO2<94)
         val hrAboveNormal10 = if (currentHr > (expectedHr + 10f)) 1 else 0
         val hrAboveNormal20 = if (currentHr > (expectedHr + 20f)) 1 else 0
         val spo2Low = if (currentSpo2 < 94f) 1 else 0
         val fatigueScore = min(4, max(0, hrAboveNormal10 + hrAboveNormal20 + isHrElevated + spo2Low))
 
-        // Aggregate risk level classification
         val riskLevel = when {
             heatStressScore >= 4 || fatigueScore >= 3 || currentSpo2 < 90f -> "High"
             heatStressScore in 2..3 || fatigueScore in 1..2 -> "Moderate"
@@ -200,7 +201,9 @@ class EdgeAIEngine(private val context: Context) {
 
     fun close() {
         try {
-            ortSession?.close()
+            hrSession?.close()
+            spo2Session?.close()
+            tempSession?.close()
             ortEnv?.close()
         } catch (_: Exception) {}
     }

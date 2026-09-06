@@ -75,5 +75,6 @@ dependencies {
 
     //7. Microsoft ONNX Runtime for Android
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
-
+    //8. for NDMA broadcast light weight fetching
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
