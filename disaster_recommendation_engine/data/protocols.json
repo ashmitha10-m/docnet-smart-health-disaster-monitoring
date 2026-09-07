@@ -1,0 +1,71 @@
+{
+    "landslide": {
+        "during": [
+            "Stay alert and awake. Stay Calm and do not panic. Stay together.",
+            "Listen for unusual sounds that might indicate moving debris, such as trees cracking or boulders knocking together.",
+            "Move away from the path of a landslide or debris flow as quickly as possible.",
+            "Avoid river valleys and low-lying areas.",
+            "If you are near a stream or channel, be alert for any sudden increase or decrease in water flow and notice whether the water changes from clear to muddy. It is a sign of mudslide/landslide nearby.",
+            "Inform nearest tehsil/ district headquarters."
+        ],
+        "after": [
+            "Go to designated public shelter if you have been asked to evacuate.",
+            "Stay away from the slide area as there may be danger of additional slides.",
+            "Check for injured and trapped persons near the slide, without entering the direct slide area. Direct rescuers to their locations.",
+            "Do not move injured person without rendering first aid unless in acute danger state.",
+            "Do not drink contaminated water from rivers, springs, wells etc."
+        ],
+        "source": "NIDM"
+    },
+
+    "earthquake": {
+        "during": [
+            "During an earthquake stay calm; if inside, Stay inside. “DROP, COVER and HOLD!”",
+            "Drop under firm furniture. Cover as much of your head and upper body as you can. Hold onto any secure furniture.",
+            "Move to an inside wall and sit with your back to the wall, bring your knees to your chest and cover your head.",
+            "Stay away from mirror and windows.",
+            "Do not exit the building during the shaking.",
+            "Do not use lift.",
+            "If outdoors, move to an open area away from all structure, especially building, bridges, trees and overhead power lines."
+        ],
+        "after": [
+            "Move cautiously, and check for unstable objects and other hazards above and around you.",
+            "Check yourself for injuries. Help those in need.",
+            "Check all power connections at home/ office before switching them ON.",
+            "BEWARE: chances of Short circuits might happen.",
+            "Stay out of damaged buildings.",
+            "Anticipate aftershocks, especially if the shaking lasted longer than two minutes.",
+            "Listen to the radio or watch local TV for emergency information and additional safety instructions."
+        ],
+        "source": "NIDM"
+    },
+
+    "flood": {
+        "during": [
+            "All your family members should know the safe route to nearest shelter/raised shelters.",
+            "Tune to your local radio/TV for warnings and advice.",
+            "Have an emergency kit ready with basic medicines and sanitary pads, baby food items, important documents etc.",
+            "Keep dry food, drinking water and clothes ready.",
+            "Drink preferably boiled water. Keep your food covered, don’t take heavy meals.",
+            "Use sandbags to seal entry points around doors and vents. Also seal windows if the water is likely to rise that high.",
+            "Do not let children and pregnant woman remain empty stomach.",
+            "Be careful of snake bites which are common in post floods."
+        ],
+        "after": [
+            "Pack warm clothing, essential medication, valuables, personal papers, etc. in waterproof bags, to be taken with your emergency kit.",
+            "Move to high rise floor, raise furniture, clothing and valuables onto beds, tables etc from getting wet.",
+            "Turn off the main power supply. Do not use electrical appliances, which have been in floodwater.",
+            "Do not get into water of unknown depth and current.",
+            "Do not allow children to play in, or near flood waters."
+        ],
+        "road_safety": [
+            "While driving, exit the roads if flood water is above half tyre height. If this happens, start reversing or change the route, whichever possible.",
+            "Drive in 1st gear and keep reviving the engine to avoid water from entering exhaust pipe.",
+            "Turn on headlights so that you can easily be spotted.",
+            "Car electrical systems may shut down, if the car stalls and engine doesn’t restart, leave the vehicle or you may get trapped.",
+            "For cars which have single button to disengage all locks, open a window or sunroof to escape.",
+            "Keep a hammer close to drivers’ seat or use the headrests which have metallic tongs at bottom to break open any window during emergency."
+        ],
+        "source": "NIDM"
+    }
+}
