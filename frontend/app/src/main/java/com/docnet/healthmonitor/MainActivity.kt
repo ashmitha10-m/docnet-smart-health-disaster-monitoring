@@ -6,6 +6,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
 import com.docnet.healthmonitor.ui.DataSourceMode
 import com.docnet.healthmonitor.ui.DocNetTab
 import com.docnet.healthmonitor.ui.EnvironmentScreen
@@ -41,6 +43,7 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
+    private val capEngine by lazy { CapProtocolEngine(this) }
     private val weatherManager by lazy { WeatherBroadcastManager(this) }
     private lateinit var edgeEngine: EdgeAIEngine
     private lateinit var alertEngine: DisasterAlertEngine
@@ -60,11 +63,40 @@ class MainActivity : ComponentActivity() {
                 val coroutineScope = rememberCoroutineScope()
                 var uiState by remember { mutableStateOf(VitalsUiState()) }
 
-                // Fetch regional weather broadcast on launch
+                // System permission launcher contract for Health Connect
+                val permissionLauncher = rememberLauncherForActivityResult(
+                    PermissionController.createRequestPermissionResultContract()
+                ) { grantedPermissions ->
+                    if (grantedPermissions.containsAll(healthConnectManager.permissions)) {
+                        android.util.Log.i("DocNetHC", "All Health Connect permissions granted.")
+                    } else {
+                        android.util.Log.w("DocNetHC", "Some Health Connect permissions were denied.")
+                    }
+                }
+
+                // Fetch regional weather broadcast & parse sample CAP alert once on app launch
                 LaunchedEffect(Unit) {
+                    // 1. Weather bulletin
                     val alert = weatherManager.fetchLatestAdvisories()
                     if (alert != null) {
                         android.util.Log.i("DocNetWeather", "Advisory: ${alert.headline} (${alert.severity})")
+                    }
+
+                    // 2. Test Santhosh's CAP XML parser + NIDM protocol mapper
+                    try {
+                        val testXml = assets.open("test_alert.xml").bufferedReader().use { it.readText() }
+                        val parsedCap = capEngine.parseCapXml(testXml)
+                        android.util.Log.i("DocNetCAP", "CAP Alert Parsed: ${parsedCap.event} (${parsedCap.severity}) - ${parsedCap.headline}")
+
+                        val nidmProtocol = capEngine.getProtocol(parsedCap.event)
+                        if (nidmProtocol != null) {
+                            android.util.Log.i("DocNetCAP", "NIDM Protocol Loaded for ${nidmProtocol.disasterType}. During Steps: ${nidmProtocol.duringInstructions.size}")
+                            nidmProtocol.duringInstructions.forEach { step ->
+                                android.util.Log.d("DocNetCAP", " -> Protocol: $step")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("DocNetCAP", "CAP Test failed: ${e.message}")
                     }
                 }
 
@@ -250,19 +282,36 @@ class MainActivity : ComponentActivity() {
                                     if (newMode == DataSourceMode.GALAXY_FIT) {
                                         coroutineScope.launch {
                                             try {
-                                                val hr = healthConnectManager.getLatestHeartRate()
-                                                if (hr > 0f) {
-                                                    val currentTrend = uiState.heartRate.trend.toMutableList().apply {
-                                                        add(hr)
-                                                        if (size > 15) removeAt(0)
-                                                    }
-                                                    uiState = uiState.copy(
-                                                        heartRate = uiState.heartRate.copy(
-                                                            current = hr,
-                                                            trend = currentTrend
-                                                        )
-                                                    )
+                                                // Check and request Health Connect permissions if needed
+                                                if (!healthConnectManager.hasAllPermissions()) {
+                                                    permissionLauncher.launch(healthConnectManager.permissions)
                                                 }
+
+                                                // Pull latest vitals and activity from Samsung Health via Health Connect
+                                                val hr = healthConnectManager.getLatestHeartRate()
+                                                val spo2 = healthConnectManager.getLatestSpo2()
+                                                val steps = healthConnectManager.getLatestSteps()
+
+                                                val currentTrend = uiState.heartRate.trend.toMutableList().apply {
+                                                    if (hr > 0f) add(hr)
+                                                    if (size > 15) removeAt(0)
+                                                }
+                                                val spo2Trend = uiState.bloodOxygen.trend.toMutableList().apply {
+                                                    if (spo2 > 0f) add(spo2)
+                                                    if (size > 15) removeAt(0)
+                                                }
+
+                                                uiState = uiState.copy(
+                                                    heartRate = uiState.heartRate.copy(
+                                                        current = if (hr > 0f) hr else uiState.heartRate.current,
+                                                        trend = currentTrend
+                                                    ),
+                                                    bloodOxygen = uiState.bloodOxygen.copy(
+                                                        current = if (spo2 > 0f) spo2 else uiState.bloodOxygen.current,
+                                                        trend = spo2Trend
+                                                    ),
+                                                    stepsWalked = if (steps > 0L) steps.toInt() else uiState.stepsWalked
+                                                )
                                             } catch (e: Exception) {
                                                 android.util.Log.e("DocNet", "Health Connect read failed: ${e.message}")
                                             }

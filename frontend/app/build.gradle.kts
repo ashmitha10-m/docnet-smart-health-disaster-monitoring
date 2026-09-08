@@ -77,4 +77,8 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
     //8. for NDMA broadcast light weight fetching
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Jetpack Health Connect Client
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // ... existing dependencies
 }

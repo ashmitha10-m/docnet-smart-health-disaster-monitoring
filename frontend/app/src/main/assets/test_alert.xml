@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+
+    <identifier>TEST-001</identifier>
+    <sender>test@sachet.example</sender>
+    <sent>2026-09-06T10:00:00+05:30</sent>
+
+    <status>Actual</status>
+    <msgType>Alert</msgType>
+    <scope>Public</scope>
+
+    <info>
+
+        <category>Geo</category>
+
+        <event>Landslide</event>
+
+        <urgency>Immediate</urgency>
+
+        <severity>Severe</severity>
+
+        <certainty>Observed</certainty>
+
+        <effective>2026-09-06T10:00:00+05:30</effective>
+
+        <expires>2026-09-06T18:00:00+05:30</expires>
+
+        <headline>Landslide warning</headline>
+
+        <description>
+            Landslide reported in the affected area.
+        </description>
+
+        <instruction>
+            Move away from the path of the landslide.
+        </instruction>
+
+        <area>
+            <areaDesc>Test Area, Bengaluru</areaDesc>
+
+            <circle>
+                12.9716,77.5946 5
+            </circle>
+        </area>
+
+    </info>
+
+</alert>
